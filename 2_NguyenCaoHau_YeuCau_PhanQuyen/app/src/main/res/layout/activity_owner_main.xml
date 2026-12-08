@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+        <TextView
+            android:id="@+id/tvOwnerHeaderName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/tvOwnerSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_rounded_card"
+            android:padding="16dp"
+            android:text="Đang tải báo cáo vận hành…"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
+        <Button
+            android:id="@+id/btnOwnerAccounts"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Tài khoản và vai trò" />
+        <Button
+            android:id="@+id/btnOwnerAudit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nhật ký kiểm toán" />
+        <Button
+            android:id="@+id/btnOwnerOperations"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Vật tư và bảng lương" />
+        <Button
+            android:id="@+id/btnOwnerLogout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Đăng xuất" />
+    </LinearLayout>
+</ScrollView>
