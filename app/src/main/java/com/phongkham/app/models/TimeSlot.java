@@ -5,6 +5,7 @@ import java.io.Serializable;
 public class TimeSlot implements Serializable {
     private int id;
     private int doctorId;
+    private int assignmentId;
     private String slotDate; // yyyy-MM-dd
     private String slotTime; // e.g. "08:00 - 08:30"
     private int maxPatients;
@@ -17,9 +18,16 @@ public class TimeSlot implements Serializable {
         this.isAvailable = true;
     }
 
-    public TimeSlot(int id, int doctorId, String slotDate, String slotTime, int maxPatients, int bookedPatients) {
+    public TimeSlot(int id, int doctorId, String slotDate, String slotTime,
+                    int maxPatients, int bookedPatients) {
+        this(id, doctorId, 0, slotDate, slotTime, maxPatients, bookedPatients);
+    }
+
+    public TimeSlot(int id, int doctorId, int assignmentId, String slotDate, String slotTime,
+                    int maxPatients, int bookedPatients) {
         this.id = id;
         this.doctorId = doctorId;
+        this.assignmentId = assignmentId;
         this.slotDate = slotDate;
         this.slotTime = slotTime;
         this.maxPatients = maxPatients;
@@ -32,6 +40,8 @@ public class TimeSlot implements Serializable {
 
     public int getDoctorId() { return doctorId; }
     public void setDoctorId(int doctorId) { this.doctorId = doctorId; }
+
+    public int getAssignmentId() { return assignmentId; }
 
     public String getSlotDate() { return slotDate; }
     public void setSlotDate(String slotDate) { this.slotDate = slotDate; }

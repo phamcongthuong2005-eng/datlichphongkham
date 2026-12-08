@@ -3,14 +3,14 @@ package com.phongkham.app.models;
 import java.io.Serializable;
 
 public class Appointment implements Serializable {
-    public static final String STATUS_PENDING = "PENDING";         // Chưa xác nhận
-    public static final String STATUS_CONFIRMED = "CONFIRMED";     // Đã xác nhận / Đã đến
-    public static final String STATUS_WAITING = "WAITING";         // Đang chờ trong hàng đợi
-    public static final String STATUS_CALLED = "CALLED";           // Đã gọi
-    public static final String STATUS_EXAMINING = "EXAMINING";     // Đang khám
-    public static final String STATUS_COMPLETED = "COMPLETED";     // Đã khám xong
-    public static final String STATUS_CANCELLED = "CANCELLED";     // Đã hủy
-    public static final String STATUS_NOSHOW = "NOSHOW";           // Vắng mặt
+    public static final String STATUS_BOOKED = "BOOKED";
+    public static final String STATUS_ARRIVED = "ARRIVED";
+    public static final String STATUS_CONFIRMED = STATUS_ARRIVED;
+    public static final String STATUS_IN_PROGRESS = "IN_PROGRESS";
+    public static final String STATUS_COMPLETED = "COMPLETED";
+    public static final String STATUS_CANCELLED = "CANCELLED";
+    public static final String STATUS_NO_SHOW = "NO_SHOW";
+    public static final String STATUS_NOSHOW = STATUS_NO_SHOW;
 
     private int id;
     private String appointmentCode;
@@ -35,7 +35,7 @@ public class Appointment implements Serializable {
     private String createdAt;
 
     public Appointment() {
-        this.status = STATUS_PENDING;
+        this.status = STATUS_BOOKED;
         this.appointmentType = "Khám theo hẹn";
         this.queueNumber = 0;
         this.callCount = 0;
@@ -79,7 +79,14 @@ public class Appointment implements Serializable {
     public String getSymptoms() { return symptoms; }
     public void setSymptoms(String symptoms) { this.symptoms = symptoms; }
 
-    public String getStatus() { return status; }
+    public String getStatus() {
+        if ("CONFIRMED".equals(status)) return queueNumber > 0 ? STATUS_ARRIVED : STATUS_BOOKED;
+        if ("PENDING".equals(status)) return STATUS_BOOKED;
+        if ("WAITING".equals(status) || "CALLED".equals(status)) return STATUS_ARRIVED;
+        if ("EXAMINING".equals(status)) return STATUS_IN_PROGRESS;
+        if ("NOSHOW".equals(status)) return STATUS_NO_SHOW;
+        return status;
+    }
     public void setStatus(String status) { this.status = status; }
 
     public String getAppointmentType() { return appointmentType != null ? appointmentType : "Khám theo hẹn"; }

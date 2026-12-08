@@ -8,6 +8,7 @@ public class User implements Serializable {
     public static final String ROLE_STAFF = "STAFF";   // Lễ tân
     public static final String ROLE_NURSE = "NURSE";   // Y tá
     public static final String ROLE_ADMIN = "ADMIN";   // Quản lý
+    public static final String ROLE_ACCOUNTANT = "ACCOUNTANT";
     public static final String ROLE_OWNER = "OWNER";   // Chủ phòng khám
 
     private int id;
