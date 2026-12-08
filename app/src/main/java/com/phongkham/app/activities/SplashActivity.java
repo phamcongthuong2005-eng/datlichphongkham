@@ -22,7 +22,8 @@ public class SplashActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_splash);
 
-        // Pre-initialize SQLite Database
+        // Load TCP Server config & Pre-initialize SQLite Database
+        com.phongkham.app.network.TcpClient.init(this);
         DatabaseHelper.getInstance(this).getWritableDatabase();
 
         new Handler(Looper.getMainLooper()).postDelayed(() -> {

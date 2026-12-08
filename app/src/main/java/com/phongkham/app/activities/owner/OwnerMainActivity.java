@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -12,13 +13,14 @@ import androidx.cardview.widget.CardView;
 import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
 import com.phongkham.app.activities.admin.AdminConfigSlotsActivity;
-import com.phongkham.app.database.InvoiceDao;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
 import com.phongkham.app.utils.SessionManager;
 
+import org.json.JSONObject;
+
 public class OwnerMainActivity extends AppCompatActivity {
     private SessionManager sessionManager;
-    private InvoiceDao invoiceDao;
 
     private TextView tvOwnerHeaderName;
     private ImageView ivOwnerLogout;
@@ -31,8 +33,8 @@ public class OwnerMainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_owner_main);
 
+        TcpClient.init(this);
         sessionManager = new SessionManager(this);
-        invoiceDao = new InvoiceDao(this);
 
         initViews();
         loadFinancialStats();
@@ -62,55 +64,54 @@ public class OwnerMainActivity extends AppCompatActivity {
     }
 
     private void loadFinancialStats() {
-        double revenue = invoiceDao.getTotalRevenue();
-        if (revenue == 0) revenue = 15850000;
+        TcpClient.sendRequest("GET_OWNER_STATS", new JSONObject(), new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                double revenue = response.optDouble("totalRevenue", 0);
+                double consultation = response.optDouble("consultationRevenue", 0);
+                double medicine = response.optDouble("medicineRevenue", 0);
+                double procedure = response.optDouble("procedureRevenue", 0);
+                double doctorPayout = consultation * 0.70;
+                double netProfit = revenue - doctorPayout;
 
-        double consultation = revenue * 0.303;
-        double medicine = revenue * 0.394;
-        double procedure = revenue * 0.303;
-        double doctorPayout = consultation * 0.70;
-        double netProfit = revenue - doctorPayout;
+                tvOwnerTotalRevenue.setText(DateTimeUtils.formatCurrency(revenue));
+                tvRevenueConsultation.setText(DateTimeUtils.formatCurrency(consultation));
+                tvRevenueMedicine.setText(DateTimeUtils.formatCurrency(medicine));
+                tvRevenueProcedure.setText(DateTimeUtils.formatCurrency(procedure));
+                tvDoctorPayoutTotal.setText(DateTimeUtils.formatCurrency(doctorPayout));
+                tvNetProfit.setText(DateTimeUtils.formatCurrency(netProfit));
+            }
 
-        tvOwnerTotalRevenue.setText(DateTimeUtils.formatCurrency(revenue));
-        tvRevenueConsultation.setText(DateTimeUtils.formatCurrency(consultation));
-        tvRevenueMedicine.setText(DateTimeUtils.formatCurrency(medicine));
-        tvRevenueProcedure.setText(DateTimeUtils.formatCurrency(procedure));
-        tvDoctorPayoutTotal.setText(DateTimeUtils.formatCurrency(doctorPayout));
-        tvNetProfit.setText(DateTimeUtils.formatCurrency(netProfit));
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(OwnerMainActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void setupListeners() {
-        // Card 1: Quản lý tiền theo bác sĩ
         cardOwnerDoctorIncome.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerDoctorIncomeActivity.class);
-            startActivity(intent);
+            startActivity(new Intent(OwnerMainActivity.this, OwnerDoctorIncomeActivity.class));
         });
 
-        // Card 2: Quản lý tiền & công nợ bệnh nhân
         cardOwnerPatientFinance.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerPatientFinanceActivity.class);
-            startActivity(intent);
+            startActivity(new Intent(OwnerMainActivity.this, OwnerPatientFinanceActivity.class));
         });
 
-        // Card 3: Báo cáo thu nhập toàn viện
         cardOwnerFinancialReport.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerFinancialReportActivity.class);
-            startActivity(intent);
+            startActivity(new Intent(OwnerMainActivity.this, OwnerFinancialReportActivity.class));
         });
 
-        // Card 4: Lịch trình & ca trực nhân viên
         cardOwnerStaffSchedule.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, OwnerStaffScheduleActivity.class);
-            startActivity(intent);
+            startActivity(new Intent(OwnerMainActivity.this, OwnerStaffScheduleActivity.class));
         });
 
-        // Card 5: Cài đặt tỷ lệ & giá
         cardOwnerSettings.setOnClickListener(v -> {
-            Intent intent = new Intent(OwnerMainActivity.this, AdminConfigSlotsActivity.class);
-            startActivity(intent);
+            startActivity(new Intent(OwnerMainActivity.this, AdminConfigSlotsActivity.class));
         });
 
-        // Đăng xuất
         ivOwnerLogout.setOnClickListener(v -> {
             new AlertDialog.Builder(this)
                     .setTitle("Đăng xuất")

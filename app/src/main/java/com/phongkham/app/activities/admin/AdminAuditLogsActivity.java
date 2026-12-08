@@ -2,6 +2,7 @@ package com.phongkham.app.activities.admin;
 
 import android.os.Bundle;
 import android.widget.ImageView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -9,23 +10,24 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.AuditLogAdapter;
-import com.phongkham.app.database.AuditLogDao;
 import com.phongkham.app.models.AuditLog;
+import com.phongkham.app.network.TcpClient;
+import com.phongkham.app.network.TcpJsonParser;
+
+import org.json.JSONObject;
 
 import java.util.List;
 
 public class AdminAuditLogsActivity extends AppCompatActivity {
     private ImageView ivBack;
     private RecyclerView rvAdminAuditLogs;
-    private AuditLogDao auditLogDao;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_audit_logs);
 
-        auditLogDao = new AuditLogDao(this);
-
+        TcpClient.init(this);
         initViews();
         loadAuditLogs();
     }
@@ -39,8 +41,20 @@ public class AdminAuditLogsActivity extends AppCompatActivity {
     }
 
     private void loadAuditLogs() {
-        List<AuditLog> list = auditLogDao.getAllLogs();
-        AuditLogAdapter adapter = new AuditLogAdapter(this, list);
-        rvAdminAuditLogs.setAdapter(adapter);
+        TcpClient.sendRequest("GET_AUDIT_LOGS", new JSONObject(), new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                List<AuditLog> list = TcpJsonParser.parseAuditLogs(response.optJSONArray("data"));
+                AuditLogAdapter adapter = new AuditLogAdapter(AdminAuditLogsActivity.this, list);
+                rvAdminAuditLogs.setAdapter(adapter);
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(AdminAuditLogsActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 }

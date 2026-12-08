@@ -19,17 +19,19 @@ import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
 import com.phongkham.app.adapters.DoctorAdapter;
 import com.phongkham.app.adapters.SpecialtyAdapter;
-import com.phongkham.app.database.DoctorDao;
 import com.phongkham.app.models.Doctor;
 import com.phongkham.app.models.Specialty;
+import com.phongkham.app.network.TcpClient;
+import com.phongkham.app.network.TcpJsonParser;
 import com.phongkham.app.utils.SessionManager;
+
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class PatientMainActivity extends AppCompatActivity {
     private SessionManager sessionManager;
-    private DoctorDao doctorDao;
 
     private TextView tvWelcomePatient, tvResetFilter;
     private ImageView ivLogout;
@@ -37,7 +39,9 @@ public class PatientMainActivity extends AppCompatActivity {
     private CardView cardBookAction, cardMyAppointments, cardMyProfile;
     private RecyclerView rvSpecialties, rvDoctors;
 
-    private List<Doctor> doctorList = new ArrayList<>();
+    private final List<Specialty> specialtyList = new ArrayList<>();
+    private final List<Doctor> doctorList = new ArrayList<>();
+    private SpecialtyAdapter specialtyAdapter;
     private DoctorAdapter doctorAdapter;
     private Integer selectedSpecialtyId = null;
 
@@ -46,12 +50,14 @@ public class PatientMainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_patient_main);
 
+        TcpClient.init(this);
         sessionManager = new SessionManager(this);
-        doctorDao = new DoctorDao(this);
 
         initViews();
-        setupData();
+        setupAdapters();
         setupListeners();
+        loadSpecialtiesFromServer();
+        loadDoctorsFromServer();
     }
 
     private void initViews() {
@@ -68,20 +74,15 @@ public class PatientMainActivity extends AppCompatActivity {
         tvWelcomePatient.setText("Xin chào, " + sessionManager.getFullName());
     }
 
-    private void setupData() {
-        // Specialties Horizontal List
-        List<Specialty> specialties = doctorDao.getAllSpecialties();
-        SpecialtyAdapter specialtyAdapter = new SpecialtyAdapter(this, specialties, specialty -> {
+    private void setupAdapters() {
+        specialtyAdapter = new SpecialtyAdapter(this, specialtyList, specialty -> {
             selectedSpecialtyId = specialty.getId();
-            filterDoctors();
+            loadDoctorsFromServer();
             Toast.makeText(this, "Đang lọc dịch vụ: " + specialty.getName(), Toast.LENGTH_SHORT).show();
         });
         rvSpecialties.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         rvSpecialties.setAdapter(specialtyAdapter);
 
-        // Doctors Vertical List
-        doctorList.clear();
-        doctorList.addAll(doctorDao.getAllDoctors());
         doctorAdapter = new DoctorAdapter(this, doctorList, new DoctorAdapter.OnDoctorClickListener() {
             @Override
             public void onDoctorClick(Doctor doctor) {
@@ -101,6 +102,48 @@ public class PatientMainActivity extends AppCompatActivity {
         rvDoctors.setAdapter(doctorAdapter);
     }
 
+    private void loadSpecialtiesFromServer() {
+        TcpClient.sendRequest("GET_SPECIALTIES", new JSONObject(), new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                specialtyList.clear();
+                specialtyList.addAll(TcpJsonParser.parseSpecialties(response.optJSONArray("data")));
+                specialtyAdapter.notifyDataSetChanged();
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(PatientMainActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void loadDoctorsFromServer() {
+        JSONObject req = new JSONObject();
+        try {
+            req.put("keyword", etSearchDoctor.getText().toString().trim());
+            req.put("specialtyId", selectedSpecialtyId != null ? selectedSpecialtyId : 0);
+        } catch (Exception ignored) {}
+
+        TcpClient.sendRequest("GET_DOCTORS", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                doctorList.clear();
+                doctorList.addAll(TcpJsonParser.parseDoctors(response.optJSONArray("data")));
+                doctorAdapter.notifyDataSetChanged();
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(PatientMainActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
     private void setupListeners() {
         cardBookAction.setOnClickListener(v -> startActivity(new Intent(this, BookAppointmentActivity.class)));
         cardMyAppointments.setOnClickListener(v -> startActivity(new Intent(this, PatientAppointmentsActivity.class)));
@@ -109,7 +152,7 @@ public class PatientMainActivity extends AppCompatActivity {
         tvResetFilter.setOnClickListener(v -> {
             selectedSpecialtyId = null;
             etSearchDoctor.setText("");
-            filterDoctors();
+            loadDoctorsFromServer();
         });
 
         etSearchDoctor.addTextChangedListener(new TextWatcher() {
@@ -118,7 +161,7 @@ public class PatientMainActivity extends AppCompatActivity {
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                filterDoctors();
+                loadDoctorsFromServer();
             }
 
             @Override
@@ -139,17 +182,9 @@ public class PatientMainActivity extends AppCompatActivity {
         });
     }
 
-    private void filterDoctors() {
-        String keyword = etSearchDoctor.getText().toString().trim();
-        List<Doctor> filtered = doctorDao.searchDoctors(keyword, selectedSpecialtyId);
-        doctorList.clear();
-        doctorList.addAll(filtered);
-        doctorAdapter.notifyDataSetChanged();
-    }
-
     @Override
     protected void onResume() {
         super.onResume();
-        filterDoctors();
+        loadDoctorsFromServer();
     }
 }

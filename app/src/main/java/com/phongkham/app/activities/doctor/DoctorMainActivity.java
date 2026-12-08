@@ -15,21 +15,19 @@ import androidx.cardview.widget.CardView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.activities.AuthActivity;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.DoctorDao;
 import com.phongkham.app.database.UserDao;
 import com.phongkham.app.models.Doctor;
 import com.phongkham.app.models.User;
+import com.phongkham.app.network.TcpClient;
+import com.phongkham.app.network.TcpJsonParser;
 import com.phongkham.app.utils.DateTimeUtils;
 import com.phongkham.app.utils.SessionManager;
 
-import java.util.List;
+import org.json.JSONObject;
 
 public class DoctorMainActivity extends AppCompatActivity {
     private SessionManager sessionManager;
-    private DoctorDao doctorDao;
     private UserDao userDao;
-    private AuditLogDao auditLogDao;
 
     private TextView tvDoctorHeaderName;
     private ImageView ivDoctorLogout;
@@ -45,10 +43,9 @@ public class DoctorMainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_doctor_main);
 
+        TcpClient.init(this);
         sessionManager = new SessionManager(this);
-        doctorDao = new DoctorDao(this);
         userDao = new UserDao(this);
-        auditLogDao = new AuditLogDao(this);
 
         initViews();
         loadDoctorProfile();
@@ -75,51 +72,57 @@ public class DoctorMainActivity extends AppCompatActivity {
     private void loadDoctorProfile() {
         int userId = sessionManager.getUserId();
         currentUser = userDao.getUserById(userId);
-        currentDoctor = doctorDao.getDoctorByUserId(userId);
-        if (currentDoctor == null) {
-            List<Doctor> all = doctorDao.getAllDoctors();
-            if (!all.isEmpty()) currentDoctor = all.get(0);
-        }
 
-        if (currentDoctor != null) {
-            String degree = currentDoctor.getDegree() != null ? currentDoctor.getDegree() + " " : "";
-            tvDoctorHeaderName.setText("Xin chào, " + degree + currentDoctor.getFullName());
-            tvDoctorFullNameTitle.setText(degree + currentDoctor.getFullName());
-            tvDoctorSpecialty.setText("• Chuyên khoa: " + currentDoctor.getSpecialtyName());
-            tvDoctorRoom.setText("• Phòng khám: Phòng 101");
-            tvDoctorFee.setText("• Giá khám: " + DateTimeUtils.formatCurrency(currentDoctor.getConsultationFee()));
-            tvDoctorExperience.setText("• Kinh nghiệm: " + currentDoctor.getExperienceYears() + " năm");
+        JSONObject req = new JSONObject();
+        try { req.put("userId", userId); } catch (Exception ignored) {}
 
-            String phone = (currentUser != null && currentUser.getPhone() != null && !currentUser.getPhone().isEmpty())
-                    ? currentUser.getPhone() : "0900000002";
-            tvDoctorPhone.setText("• SĐT: " + phone);
-        }
+        TcpClient.sendRequest("GET_DOCTOR_BY_USER", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                currentDoctor = TcpJsonParser.parseDoctor(response.optJSONObject("data"));
+                if (currentDoctor != null) {
+                    String degree = currentDoctor.getDegree() != null ? currentDoctor.getDegree() + " " : "";
+                    tvDoctorHeaderName.setText("Xin chào, " + degree + currentDoctor.getFullName());
+                    tvDoctorFullNameTitle.setText(degree + currentDoctor.getFullName());
+                    tvDoctorSpecialty.setText("• Chuyên khoa: " + currentDoctor.getSpecialtyName());
+                    tvDoctorRoom.setText("• Phòng khám: Phòng 101");
+                    tvDoctorFee.setText("• Giá khám: " + DateTimeUtils.formatCurrency(currentDoctor.getConsultationFee()));
+                    tvDoctorExperience.setText("• Kinh nghiệm: " + currentDoctor.getExperienceYears() + " năm");
+
+                    String phone = (currentUser != null && currentUser.getPhone() != null && !currentUser.getPhone().isEmpty())
+                            ? currentUser.getPhone() : "0900000002";
+                    tvDoctorPhone.setText("• SĐT: " + phone);
+                }
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorMainActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void setupListeners() {
-        // Card 1: Danh sách ca khám
         cardDoctorAppointments.setOnClickListener(v -> {
             Intent intent = new Intent(DoctorMainActivity.this, DoctorAppointmentsActivity.class);
             startActivity(intent);
         });
 
-        // Card 2: Đóng / Mở Giờ Khám Linh Hoạt
         cardDoctorFlexibleSlots.setOnClickListener(v -> {
             Intent intent = new Intent(DoctorMainActivity.this, DoctorSlotToggleActivity.class);
             startActivity(intent);
         });
 
-        // Card 3: Mở Ca Khám & Lịch Tuần
         cardDoctorWeeklySchedule.setOnClickListener(v -> {
             Intent intent = new Intent(DoctorMainActivity.this, DoctorScheduleActivity.class);
             intent.putExtra("doctor", currentDoctor);
             startActivity(intent);
         });
 
-        // Chỉnh sửa hồ sơ bác sĩ
         tvEditDoctorProfile.setOnClickListener(v -> showEditProfileDialog());
 
-        // Đăng xuất
         ivDoctorLogout.setOnClickListener(v -> {
             new AlertDialog.Builder(this)
                     .setTitle("Đăng xuất")
@@ -155,21 +158,30 @@ public class DoctorMainActivity extends AppCompatActivity {
 
         builder.setView(dialogView);
         builder.setPositiveButton("Lưu cập nhật", (dialog, which) -> {
-            currentDoctor.setFullName(etDoctorName.getText().toString().trim());
-            currentDoctor.setDegree(etDoctorDegree.getText().toString().trim());
+            JSONObject req = new JSONObject();
             try {
-                currentDoctor.setExperienceYears(Integer.parseInt(etDoctorExp.getText().toString().trim()));
+                req.put("id", currentDoctor.getId());
+                req.put("fullName", etDoctorName.getText().toString().trim());
+                req.put("degree", etDoctorDegree.getText().toString().trim());
+                req.put("experienceYears", Integer.parseInt(etDoctorExp.getText().toString().trim()));
+                req.put("consultationFee", Double.parseDouble(etDoctorFee.getText().toString().trim()));
+                req.put("bio", etDoctorBio.getText().toString().trim());
             } catch (Exception ignored) {}
-            try {
-                currentDoctor.setConsultationFee(Double.parseDouble(etDoctorFee.getText().toString().trim()));
-            } catch (Exception ignored) {}
-            currentDoctor.setBio(etDoctorBio.getText().toString().trim());
 
-            doctorDao.updateDoctor(currentDoctor);
-            auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_DOCTOR,
-                    "CẬP NHẬT HỒ SƠ", "Bác sĩ đã cập nhật hồ sơ chuyên môn");
-            Toast.makeText(this, "Đã cập nhật hồ sơ bác sĩ thành công!", Toast.LENGTH_SHORT).show();
-            loadDoctorProfile();
+            TcpClient.sendRequest("UPDATE_DOCTOR", req, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(DoctorMainActivity.this, "✅ [TCP] Đã cập nhật hồ sơ bác sĩ thành công!", Toast.LENGTH_SHORT).show();
+                    loadDoctorProfile();
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(DoctorMainActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                }
+            });
         });
         builder.setNegativeButton("Hủy", null);
         builder.show();

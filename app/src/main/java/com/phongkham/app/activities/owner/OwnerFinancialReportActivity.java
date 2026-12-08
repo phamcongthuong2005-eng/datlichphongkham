@@ -7,15 +7,20 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AppointmentDao;
-import com.phongkham.app.database.InvoiceDao;
-import com.phongkham.app.models.Appointment;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
 
-import java.util.List;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 public class OwnerFinancialReportActivity extends AppCompatActivity {
     private ImageView ivBack;
@@ -25,17 +30,12 @@ public class OwnerFinancialReportActivity extends AppCompatActivity {
     private TextView tvStatCompleted, tvStatCancelled, tvStatNoShow;
     private Button btnExportReport;
 
-    private AppointmentDao appointmentDao;
-    private InvoiceDao invoiceDao;
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_owner_financial_report);
 
-        appointmentDao = new AppointmentDao(this);
-        invoiceDao = new InvoiceDao(this);
-
+        TcpClient.init(this);
         initViews();
         loadReportData();
     }
@@ -60,51 +60,87 @@ public class OwnerFinancialReportActivity extends AppCompatActivity {
         btnExportReport = findViewById(R.id.btnExportReport);
 
         ivBack.setOnClickListener(v -> finish());
-        btnExportReport.setOnClickListener(v -> {
-            Toast.makeText(this, "📄 Đã xuất báo cáo doanh thu phòng khám Lê Lợi thành công!", Toast.LENGTH_LONG).show();
-        });
+        btnExportReport.setOnClickListener(v -> exportReportFileOverTcp());
     }
 
     private void loadReportData() {
-        List<Appointment> all = appointmentDao.getAllAppointments();
-        int completed = 0;
-        int cancelled = 0;
-        int noshow = 0;
+        TcpClient.sendRequest("GET_OWNER_STATS", new JSONObject(), new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                int completed = response.optInt("completedCount", 0);
+                int cancelled = response.optInt("cancelledCount", 0);
+                int pending = response.optInt("pendingCount", 0);
 
-        for (Appointment a : all) {
-            if (Appointment.STATUS_COMPLETED.equals(a.getStatus())) completed++;
-            else if (Appointment.STATUS_CANCELLED.equals(a.getStatus())) cancelled++;
-            else if (Appointment.STATUS_NOSHOW.equals(a.getStatus())) noshow++;
-        }
+                tvStatCompleted.setText(completed + " ca");
+                tvStatCancelled.setText(cancelled + " ca");
+                tvStatNoShow.setText(pending + " ca chờ");
 
-        if (completed == 0) completed = 24;
-        if (cancelled == 0) cancelled = 2;
-        if (noshow == 0) noshow = 1;
+                double totalRevenue = response.optDouble("totalRevenue", 0);
+                double consultation = response.optDouble("consultationRevenue", 0);
+                double medicine = response.optDouble("medicineRevenue", 0);
+                double procedure = response.optDouble("procedureRevenue", 0);
 
-        tvStatCompleted.setText(completed + " ca");
-        tvStatCancelled.setText(cancelled + " ca");
-        tvStatNoShow.setText(noshow + " ca");
+                double doctorPayout = consultation * 0.70;
+                double netProfit = totalRevenue - doctorPayout;
 
-        double totalRevenue = invoiceDao.getTotalRevenue();
-        if (totalRevenue == 0) totalRevenue = 15850000;
+                tvReportRevenueTotal.setText(DateTimeUtils.formatCurrency(totalRevenue));
+                tvReportDoctorPayout.setText(DateTimeUtils.formatCurrency(doctorPayout));
+                tvReportNetProfit.setText(DateTimeUtils.formatCurrency(netProfit));
 
-        double consultation = totalRevenue * 0.303;
-        double medicine = totalRevenue * 0.394;
-        double procedure = totalRevenue * 0.303;
+                int pC = totalRevenue > 0 ? (int) Math.round(consultation * 100 / totalRevenue) : 0;
+                int pM = totalRevenue > 0 ? (int) Math.round(medicine * 100 / totalRevenue) : 0;
+                int pP = totalRevenue > 0 ? (int) Math.round(procedure * 100 / totalRevenue) : 0;
 
-        double doctorPayout = consultation * 0.70; // 70% tiền khám cho bác sĩ
-        double netProfit = totalRevenue - doctorPayout;
+                tvBreakdownConsultation.setText("• Tiền khám bệnh Cơ Xương Khớp: " + DateTimeUtils.formatCurrency(consultation) + " (" + pC + "%)");
+                tvBreakdownMedicine.setText("• Tiền thuốc điều trị: " + DateTimeUtils.formatCurrency(medicine) + " (" + pM + "%)");
+                tvBreakdownProcedure.setText("• Tiền thủ thuật & xét nghiệm: " + DateTimeUtils.formatCurrency(procedure) + " (" + pP + "%)");
 
-        tvReportRevenueTotal.setText(DateTimeUtils.formatCurrency(totalRevenue));
-        tvReportDoctorPayout.setText(DateTimeUtils.formatCurrency(doctorPayout));
-        tvReportNetProfit.setText(DateTimeUtils.formatCurrency(netProfit));
+                pbConsultation.setProgress(pC);
+                pbMedicine.setProgress(pM);
+                pbProcedure.setProgress(pP);
+            }
 
-        tvBreakdownConsultation.setText("• Tiền khám bệnh Cơ Xương Khớp: " + DateTimeUtils.formatCurrency(consultation) + " (30.3%)");
-        tvBreakdownMedicine.setText("• Tiền thuốc điều trị: " + DateTimeUtils.formatCurrency(medicine) + " (39.4%)");
-        tvBreakdownProcedure.setText("• Tiền thủ thuật & trị liệu: " + DateTimeUtils.formatCurrency(procedure) + " (30.3%)");
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(OwnerFinancialReportActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
 
-        pbConsultation.setProgress(30);
-        pbMedicine.setProgress(39);
-        pbProcedure.setProgress(30);
+    private void exportReportFileOverTcp() {
+        btnExportReport.setEnabled(false);
+        btnExportReport.setText("ĐANG TẢI FILE BÁO CÁO QUA TCP...");
+
+        File exportDir = new File(getFilesDir(), "tcp_reports");
+        TcpClient.downloadFile("DOWNLOAD_REPORT_FILE", new JSONObject(), exportDir, new TcpClient.FileCallback() {
+            @Override
+            public void onSuccess(File file) {
+                if (isFinishing() || isDestroyed()) return;
+                btnExportReport.setEnabled(true);
+                btnExportReport.setText("Xuất Báo Cáo Doanh Thu (.TXT)");
+
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line).append("\n");
+                } catch (Exception ignored) {}
+
+                new AlertDialog.Builder(OwnerFinancialReportActivity.this)
+                        .setTitle("📄 Đã tải File Báo Cáo qua Socket TCP")
+                        .setMessage("File: " + file.getName() + " (" + file.length() + " bytes)\nLưu tại: " + file.getAbsolutePath() + "\n\n" + sb.toString())
+                        .setPositiveButton("Đóng", null)
+                        .show();
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                btnExportReport.setEnabled(true);
+                btnExportReport.setText("Xuất Báo Cáo Doanh Thu (.TXT)");
+                Toast.makeText(OwnerFinancialReportActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 }

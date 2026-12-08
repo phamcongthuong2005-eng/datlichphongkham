@@ -16,9 +16,6 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
 import com.phongkham.app.adapters.PrescriptionAdapter;
-import com.phongkham.app.database.AppointmentDao;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.MedicalRecordDao;
 import com.phongkham.app.database.UserDao;
 import com.phongkham.app.database.VitalSignDao;
 import com.phongkham.app.models.Appointment;
@@ -26,7 +23,11 @@ import com.phongkham.app.models.MedicalRecord;
 import com.phongkham.app.models.PrescriptionItem;
 import com.phongkham.app.models.User;
 import com.phongkham.app.models.VitalSign;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.TcpClient;
+import com.phongkham.app.network.TcpJsonParser;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,15 +39,11 @@ public class DoctorExamineActivity extends AppCompatActivity {
     private RecyclerView rvExaminePrescription;
     private Button btnCompleteExamine;
 
-    private AppointmentDao appointmentDao;
-    private MedicalRecordDao medicalRecordDao;
     private VitalSignDao vitalSignDao;
     private UserDao userDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
 
     private Appointment appointment;
-    private List<PrescriptionItem> prescriptionItems = new ArrayList<>();
+    private final List<PrescriptionItem> prescriptionItems = new ArrayList<>();
     private PrescriptionAdapter prescriptionAdapter;
 
     @Override
@@ -54,12 +51,9 @@ public class DoctorExamineActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_doctor_examine);
 
-        appointmentDao = new AppointmentDao(this);
-        medicalRecordDao = new MedicalRecordDao(this);
+        TcpClient.init(this);
         vitalSignDao = new VitalSignDao(this);
         userDao = new UserDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
 
         appointment = (Appointment) getIntent().getSerializableExtra("appointment");
 
@@ -97,7 +91,6 @@ public class DoctorExamineActivity extends AppCompatActivity {
         tvExaminePatientName.setText("Bệnh nhân: " + appointment.getPatientName() + " (Mã khám: " + appointment.getAppointmentCode() + ")");
         tvExamineReason.setText("Lý do khám: " + (appointment.getSymptoms() != null ? appointment.getSymptoms() : "Không có"));
 
-        // Load medical history & allergies from patient profile
         User patientUser = userDao.getUserById(appointment.getPatientId());
         if (patientUser != null) {
             String history = "Tiền sử bệnh: " + (patientUser.getMedicalHistory() != null ? patientUser.getMedicalHistory() : "Không có") +
@@ -105,7 +98,6 @@ public class DoctorExamineActivity extends AppCompatActivity {
             tvExamineMedicalHistory.setText(history);
         }
 
-        // Load Vital Signs recorded by nurse (Menu 4.3)
         VitalSign vs = vitalSignDao.getVitalSignByAppointmentId(appointment.getId());
         if (vs != null) {
             double bmi = vs.calculateBmi();
@@ -113,7 +105,6 @@ public class DoctorExamineActivity extends AppCompatActivity {
                     vs.getHeight(), vs.getWeight(), bmi, vs.getBloodPressure(), vs.getHeartRate(), vs.getTemperature(), vs.getSpo2(),
                     vs.getOtherNotes() != null && !vs.getOtherNotes().isEmpty() ? vs.getOtherNotes() : "Bình thường");
             tvExamineVitals.setText(vitalsStr);
-
             if (vs.getWarningAlert() != null && !vs.getWarningAlert().isEmpty()) {
                 tvVitalsAlert.setVisibility(View.VISIBLE);
                 tvVitalsAlert.setText("⚠️ " + vs.getWarningAlert());
@@ -125,40 +116,61 @@ public class DoctorExamineActivity extends AppCompatActivity {
             tvVitalsAlert.setVisibility(View.GONE);
         }
 
-        // If existing record exists, load it
-        MedicalRecord record = medicalRecordDao.getRecordByAppointmentId(appointment.getId());
-        if (record != null) {
-            etExamineSymptoms.setText(record.getSymptoms());
-            etDifferentialDiagnosis.setText(record.getDifferentialDiagnosis());
-            etExamineDiagnosis.setText(record.getDiagnosis());
-            etExamineTests.setText(record.getTestsRequired());
-            etExamineNotes.setText(record.getNotes());
-            etExamineFollowUpDate.setText(record.getFollowUpDate());
-        } else {
-            etExamineSymptoms.setText(appointment.getSymptoms());
-            String sym = appointment.getSymptoms() != null ? appointment.getSymptoms().toLowerCase() : "";
-            if (sym.contains("lưng") || sym.contains("cột sống") || sym.contains("chân")) {
-                etExamineDiagnosis.setText("Thoát vị đĩa đệm cột sống thắt lưng L4-L5 (M51.2)");
-                etDifferentialDiagnosis.setText("Thoái hóa cột sống thắt lưng / Chèn ép rễ thần kinh tọa");
-                etExamineTests.setText("Chụp X-Quang cột sống thắt lưng thẳng-nghiêng, Đo mật độ xương DEXA");
-                etExamineNotes.setText("Tránh ngồi xổm hoặc mang vác nặng; tập bài tập vật lý trị liệu giãn cơ lưng");
-                etExamineFollowUpDate.setText("Tái khám sau 14 ngày");
-            } else if (sym.contains("gối") || sym.contains("khớp")) {
-                etExamineDiagnosis.setText("Thoái hóa khớp gối nguyên phát độ II (M17.0)");
-                etDifferentialDiagnosis.setText("Viêm bao hoạt dịch / Tràn dịch khớp gối nhẹ");
-                etExamineTests.setText("Chụp X-Quang khớp gối hai bên, Siêu âm khớp gối");
-                etExamineNotes.setText("Hạn chế đi cầu thang; hướng dẫn bài tập tăng cường cơ tứ đầu đùi");
-                etExamineFollowUpDate.setText("Tái khám sau 1 tháng");
-            } else {
-                etExamineDiagnosis.setText("Hội chứng đau cơ xương khớp cấp (M79.1)");
+        JSONObject req = new JSONObject();
+        try { req.put("appointmentId", appointment.getId()); } catch (Exception ignored) {}
+
+        TcpClient.sendRequest("GET_MEDICAL_RECORD", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                MedicalRecord record = TcpJsonParser.parseMedicalRecord(response.optJSONObject("data"));
+                if (record != null) {
+                    etExamineSymptoms.setText(record.getSymptoms());
+                    etDifferentialDiagnosis.setText(record.getDifferentialDiagnosis());
+                    etExamineDiagnosis.setText(record.getDiagnosis());
+                    etExamineTests.setText(record.getTestsRequired());
+                    etExamineNotes.setText(record.getNotes());
+                    etExamineFollowUpDate.setText(record.getFollowUpDate());
+                    prescriptionItems.clear();
+                    prescriptionItems.addAll(record.getPrescriptionItems());
+                    prescriptionAdapter.notifyDataSetChanged();
+                } else {
+                    prefillDefaultTemplate();
+                }
             }
 
-            // Thuốc chuyên khoa Cơ Xương Khớp mẫu
-            prescriptionItems.add(new PrescriptionItem("Celecoxib 200mg", 14, "viên", "1 viên/lần x 2 lần/ngày", "Uống sau ăn no (kháng viêm giảm đau khớp)"));
-            prescriptionItems.add(new PrescriptionItem("Eperisone HCl 50mg", 20, "viên", "1 viên/lần x 2 lần/ngày", "Uống sau ăn (thuốc giãn cơ vân)"));
-            prescriptionItems.add(new PrescriptionItem("Glucosamine 500mg", 30, "viên", "1 viên/lần x 2 lần/ngày", "Uống sáng và chiều (nuôi dưỡng sụn khớp)"));
-            prescriptionAdapter.notifyDataSetChanged();
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                prefillDefaultTemplate();
+            }
+        });
+    }
+
+    private void prefillDefaultTemplate() {
+        etExamineSymptoms.setText(appointment.getSymptoms());
+        String sym = appointment.getSymptoms() != null ? appointment.getSymptoms().toLowerCase() : "";
+        if (sym.contains("lưng") || sym.contains("cột sống") || sym.contains("chân")) {
+            etExamineDiagnosis.setText("Thoát vị đĩa đệm cột sống thắt lưng L4-L5 (M51.2)");
+            etDifferentialDiagnosis.setText("Thoái hóa cột sống thắt lưng / Chèn ép rễ thần kinh tọa");
+            etExamineTests.setText("Chụp X-Quang cột sống thắt lưng thẳng-nghiêng, Đo mật độ xương DEXA");
+            etExamineNotes.setText("Tránh ngồi xổm hoặc mang vác nặng; tập bài tập vật lý trị liệu giãn cơ lưng");
+            etExamineFollowUpDate.setText("Tái khám sau 14 ngày");
+        } else if (sym.contains("gối") || sym.contains("khớp")) {
+            etExamineDiagnosis.setText("Thoái hóa khớp gối nguyên phát độ II (M17.0)");
+            etDifferentialDiagnosis.setText("Viêm bao hoạt dịch / Tràn dịch khớp gối nhẹ");
+            etExamineTests.setText("Chụp X-Quang khớp gối hai bên, Siêu âm khớp gối");
+            etExamineNotes.setText("Hạn chế đi cầu thang; hướng dẫn bài tập tăng cường cơ tứ đầu đùi");
+            etExamineFollowUpDate.setText("Tái khám sau 1 tháng");
+        } else {
+            etExamineDiagnosis.setText("Hội chứng đau cơ xương khớp cấp (M79.1)");
         }
+
+        prescriptionItems.clear();
+        prescriptionItems.add(new PrescriptionItem("Celecoxib 200mg", 14, "viên", "1 viên/lần x 2 lần/ngày", "Uống sau ăn no (kháng viêm giảm đau khớp)"));
+        prescriptionItems.add(new PrescriptionItem("Eperisone HCl 50mg", 20, "viên", "1 viên/lần x 2 lần/ngày", "Uống sau ăn (thuốc giãn cơ vân)"));
+        prescriptionItems.add(new PrescriptionItem("Glucosamine 500mg", 30, "viên", "1 viên/lần x 2 lần/ngày", "Uống sáng và chiều (nuôi dưỡng sụn khớp)"));
+        prescriptionAdapter.notifyDataSetChanged();
     }
 
     private void setupListeners() {
@@ -192,9 +204,7 @@ public class DoctorExamineActivity extends AppCompatActivity {
             }
 
             int qty = 1;
-            try {
-                qty = Integer.parseInt(qtyStr);
-            } catch (Exception ignored) {}
+            try { qty = Integer.parseInt(qtyStr); } catch (Exception ignored) {}
 
             prescriptionItems.add(new PrescriptionItem(name, qty, unit.isEmpty() ? "viên" : unit, dosage, instruction));
             prescriptionAdapter.notifyDataSetChanged();
@@ -213,31 +223,44 @@ public class DoctorExamineActivity extends AppCompatActivity {
             return;
         }
 
-        MedicalRecord record = new MedicalRecord();
-        record.setAppointmentId(appointment.getId());
-        record.setPatientId(appointment.getPatientId());
-        record.setDoctorId(appointment.getDoctorId());
-        record.setSymptoms(etExamineSymptoms.getText().toString().trim());
-        record.setDifferentialDiagnosis(etDifferentialDiagnosis.getText().toString().trim());
-        record.setDiagnosis(diagnosis);
-        record.setTestsRequired(etExamineTests.getText().toString().trim());
-        record.setNotes(etExamineNotes.getText().toString().trim());
-        record.setFollowUpDate(etExamineFollowUpDate.getText().toString().trim());
-        record.setPrescriptionItems(prescriptionItems);
+        JSONObject req = new JSONObject();
+        try {
+            req.put("appointmentId", appointment.getId());
+            req.put("patientId", appointment.getPatientId());
+            req.put("doctorId", appointment.getDoctorId());
+            req.put("symptoms", etExamineSymptoms.getText().toString().trim());
+            req.put("differentialDiagnosis", etDifferentialDiagnosis.getText().toString().trim());
+            req.put("diagnosis", diagnosis);
+            req.put("testsRequired", etExamineTests.getText().toString().trim());
+            req.put("notes", etExamineNotes.getText().toString().trim());
+            req.put("followUpDate", etExamineFollowUpDate.getText().toString().trim());
 
-        boolean ok = medicalRecordDao.saveRecord(record);
-        if (ok) {
-            // Update appointment status to COMPLETED
-            appointmentDao.updateStatus(appointment.getId(), Appointment.STATUS_COMPLETED);
+            JSONArray medsArr = new JSONArray();
+            for (PrescriptionItem item : prescriptionItems) {
+                JSONObject m = new JSONObject();
+                m.put("medicineName", item.getMedicineName());
+                m.put("quantity", item.getQuantity());
+                m.put("unit", item.getUnit());
+                m.put("dosage", item.getDosage());
+                m.put("instructions", item.getInstructions());
+                medsArr.put(m);
+            }
+            req.put("prescriptionItems", medsArr);
+        } catch (Exception ignored) {}
 
-            // Audit log: Thao tác sửa/ghi kết quả khám được ghi nhật ký (Menu 4.9 & 5.5)
-            auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_DOCTOR,
-                    "KẾT QUẢ KHÁM BỆNH", "Bác sĩ hoàn tất khám, chẩn đoán: '" + diagnosis + "' cho BN " + appointment.getPatientName() + " (Mã: " + appointment.getAppointmentCode() + ")");
+        TcpClient.sendRequest("SAVE_MEDICAL_RECORD", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorExamineActivity.this, "✅ [TCP] Đã lưu hồ sơ khám bệnh & đơn thuốc lên Server!", Toast.LENGTH_LONG).show();
+                finish();
+            }
 
-            Toast.makeText(this, "Đã lưu hồ sơ khám bệnh & in đơn thuốc thành công!", Toast.LENGTH_LONG).show();
-            finish();
-        } else {
-            Toast.makeText(this, "Lỗi khi lưu kết quả khám!", Toast.LENGTH_SHORT).show();
-        }
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorExamineActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 }

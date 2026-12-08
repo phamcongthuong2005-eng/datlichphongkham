@@ -11,11 +11,10 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.DoctorDao;
 import com.phongkham.app.models.Doctor;
-import com.phongkham.app.models.User;
-import com.phongkham.app.utils.SessionManager;
+import com.phongkham.app.network.TcpClient;
+
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -26,9 +25,6 @@ public class DoctorScheduleActivity extends AppCompatActivity {
     private EditText etWorkingDays, etDoctorBio, etLeaveDate, etLeaveReason;
     private Button btnSubmitLeave, btnSaveSchedule;
 
-    private DoctorDao doctorDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
     private Doctor doctor;
     private String selectedLeaveDate = "";
 
@@ -37,10 +33,7 @@ public class DoctorScheduleActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_doctor_schedule);
 
-        doctorDao = new DoctorDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
-
+        TcpClient.init(this);
         doctor = (Doctor) getIntent().getSerializableExtra("doctor");
 
         initViews();
@@ -86,16 +79,27 @@ public class DoctorScheduleActivity extends AppCompatActivity {
 
         btnSaveSchedule.setOnClickListener(v -> {
             if (doctor == null) return;
-            doctor.setWorkingDays(etWorkingDays.getText().toString().trim());
-            doctor.setBio(etDoctorBio.getText().toString().trim());
+            JSONObject req = new JSONObject();
+            try {
+                req.put("id", doctor.getId());
+                req.put("workingDays", etWorkingDays.getText().toString().trim());
+                req.put("bio", etDoctorBio.getText().toString().trim());
+            } catch (Exception ignored) {}
 
-            boolean ok = doctorDao.updateDoctor(doctor);
-            if (ok) {
-                auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_DOCTOR,
-                        "CẬP NHẬT LỊCH LÀM VIỆC", "Bác sĩ đã cập nhật lịch trực khám: " + doctor.getWorkingDays());
-                Toast.makeText(this, "Đã cập nhật lịch làm việc thành công!", Toast.LENGTH_SHORT).show();
-                finish();
-            }
+            TcpClient.sendRequest("UPDATE_DOCTOR", req, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(DoctorScheduleActivity.this, "✅ [TCP] Đã cập nhật lịch làm việc thành công!", Toast.LENGTH_SHORT).show();
+                    finish();
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(DoctorScheduleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                }
+            });
         });
 
         btnSubmitLeave.setOnClickListener(v -> {
@@ -107,15 +111,32 @@ public class DoctorScheduleActivity extends AppCompatActivity {
 
             new AlertDialog.Builder(this)
                     .setTitle("Xác nhận đăng ký nghỉ")
-                    .setMessage("Đăng ký nghỉ trực ngày " + selectedLeaveDate + " với lý do: " + (reason.isEmpty() ? "Việc cá nhân" : reason) + "?\n(Hệ thống sẽ vô hiệu hóa khung giờ đặt khám của ngày này)")
+                    .setMessage("Đăng ký nghỉ trực ngày " + selectedLeaveDate + " với lý do: " + (reason.isEmpty() ? "Việc cá nhân" : reason) + "?\n(Server TCP sẽ vô hiệu hóa khung giờ đặt khám ngày này)")
                     .setPositiveButton("Xác nhận", (dialog, which) -> {
                         int docId = doctor != null ? doctor.getId() : 1;
-                        doctorDao.registerDoctorLeave(docId, selectedLeaveDate, reason.isEmpty() ? "Việc cá nhân" : reason);
-                        auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_DOCTOR,
-                                "ĐĂNG KÝ NGHỈ PHÉP", "Bác sĩ đăng ký nghỉ ngày " + selectedLeaveDate + " - Lý do: " + reason);
-                        Toast.makeText(this, "Đã gửi đăng ký nghỉ phép thành công! Khung giờ ngày " + selectedLeaveDate + " đã được đóng.", Toast.LENGTH_LONG).show();
-                        etLeaveDate.setText("");
-                        etLeaveReason.setText("");
+                        JSONObject req = new JSONObject();
+                        try {
+                            req.put("doctorId", docId);
+                            req.put("date", selectedLeaveDate);
+                            req.put("reason", reason.isEmpty() ? "Việc cá nhân" : reason);
+                        } catch (Exception ignored) {}
+
+                        TcpClient.sendRequest("REGISTER_DOCTOR_LEAVE", req, new TcpClient.ResponseCallback() {
+                            @Override
+                            public void onSuccess(JSONObject response) {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(DoctorScheduleActivity.this,
+                                        "✅ [TCP] Đã gửi đăng ký nghỉ phép ngày " + selectedLeaveDate + " lên Server!", Toast.LENGTH_LONG).show();
+                                etLeaveDate.setText("");
+                                etLeaveReason.setText("");
+                            }
+
+                            @Override
+                            public void onError(String errorMessage) {
+                                if (isFinishing() || isDestroyed()) return;
+                                Toast.makeText(DoctorScheduleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                            }
+                        });
                     })
                     .setNegativeButton("Hủy", null)
                     .show();

@@ -20,13 +20,14 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.DoctorDao;
 import com.phongkham.app.models.Doctor;
 import com.phongkham.app.models.TimeSlot;
-import com.phongkham.app.models.User;
+import com.phongkham.app.network.TcpClient;
+import com.phongkham.app.network.TcpJsonParser;
 import com.phongkham.app.utils.DateTimeUtils;
 import com.phongkham.app.utils.SessionManager;
+
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -36,8 +37,6 @@ import java.util.Locale;
 
 public class DoctorSlotToggleActivity extends AppCompatActivity {
     private SessionManager sessionManager;
-    private DoctorDao doctorDao;
-    private AuditLogDao auditLogDao;
 
     private ImageView ivBack;
     private EditText etToggleDate;
@@ -55,10 +54,8 @@ public class DoctorSlotToggleActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_doctor_slot_toggle);
 
+        TcpClient.init(this);
         sessionManager = new SessionManager(this);
-        doctorDao = new DoctorDao(this);
-        auditLogDao = new AuditLogDao(this);
-
         selectedDate = DateTimeUtils.getToday();
 
         initViews();
@@ -82,13 +79,23 @@ public class DoctorSlotToggleActivity extends AppCompatActivity {
     }
 
     private void loadDoctorProfile() {
-        int userId = sessionManager.getUserId();
-        currentDoctor = doctorDao.getDoctorByUserId(userId);
-        if (currentDoctor == null) {
-            List<Doctor> all = doctorDao.getAllDoctors();
-            if (!all.isEmpty()) currentDoctor = all.get(0);
-        }
-        loadSlots();
+        JSONObject req = new JSONObject();
+        try { req.put("userId", sessionManager.getUserId()); } catch (Exception ignored) {}
+
+        TcpClient.sendRequest("GET_DOCTOR_BY_USER", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                currentDoctor = TcpJsonParser.parseDoctor(response.optJSONObject("data"));
+                loadSlots();
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorSlotToggleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void setupDatePicker() {
@@ -109,56 +116,55 @@ public class DoctorSlotToggleActivity extends AppCompatActivity {
     private void loadSlots() {
         if (currentDoctor == null) return;
 
-        boolean isOnLeave = doctorDao.isDoctorOnLeave(currentDoctor.getId(), selectedDate);
-        slotList = doctorDao.getTimeSlots(currentDoctor.getId(), selectedDate);
-        if (slotList.isEmpty()) {
-            String[] standardSlots = {
-                    "08:00 - 08:30", "08:30 - 09:00", "09:00 - 09:30", "09:30 - 10:00",
-                    "10:00 - 10:30", "10:30 - 11:00", "11:00 - 11:30", "11:30 - 12:00",
-                    "15:00 - 15:30", "15:30 - 16:00", "16:00 - 16:30", "16:30 - 17:00",
-                    "17:00 - 17:30", "17:30 - 18:00", "18:00 - 18:30", "18:30 - 19:00",
-                    "19:00 - 19:30", "19:30 - 20:00"
-            };
-            for (String slotStr : standardSlots) {
-                slotList.add(new TimeSlot(0, currentDoctor.getId(), selectedDate, slotStr, 3, 0));
+        JSONObject req = new JSONObject();
+        try {
+            req.put("doctorId", currentDoctor.getId());
+            req.put("date", selectedDate);
+        } catch (Exception ignored) {}
+
+        TcpClient.sendRequest("GET_ALL_SLOTS_FOR_DOCTOR", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                boolean isOnLeave = response.optBoolean("isOnLeave", false);
+                slotList = TcpJsonParser.parseTimeSlots(response.optJSONArray("data"));
+
+                if (isOnLeave) {
+                    tvToggleSummary.setText("⚠️ Ngày " + selectedDate + " đang trong trạng thái TẠM ĐÓNG NHẬN BỆNH (Nghỉ phép).");
+                } else {
+                    tvToggleSummary.setText("Đang quản lý ca khám ngày " + selectedDate + " (" + slotList.size() + " khung giờ):");
+                }
+
+                adapter = new SlotToggleAdapter();
+                rvToggleSlots.setAdapter(adapter);
             }
-        }
 
-        if (isOnLeave) {
-            tvToggleSummary.setText("⚠️ Ngày " + selectedDate + " đang trong trạng thái TẠM ĐÓNG NHẬN BỆNH (Nghỉ phép).");
-        } else {
-            tvToggleSummary.setText("Đang quản lý ca khám ngày " + selectedDate + " (" + slotList.size() + " khung giờ):");
-        }
-
-        adapter = new SlotToggleAdapter();
-        rvToggleSlots.setAdapter(adapter);
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorSlotToggleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void setupActions() {
         btnCloseAllDay.setOnClickListener(v -> {
+            if (currentDoctor == null) return;
             new AlertDialog.Builder(this)
                     .setTitle("Tạm đóng cả ngày")
                     .setMessage("Bạn có chắc muốn đóng nhận bệnh toàn bộ ca ngày " + selectedDate + "?")
-                    .setPositiveButton("Đồng ý đóng", (dialog, which) -> {
-                        doctorDao.setDayAvailability(currentDoctor.getId(), selectedDate, false);
-                        auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_DOCTOR,
-                                "ĐÓNG CA KHÁM NGÀY", "Bác sĩ tạm đóng nhận bệnh ngày " + selectedDate);
-                        Toast.makeText(this, "Đã tạm đóng nhận khám ngày " + selectedDate, Toast.LENGTH_SHORT).show();
-                        loadSlots();
-                    })
+                    .setPositiveButton("Đồng ý đóng", (dialog, which) -> setDaySlotsOnServer(false))
                     .setNegativeButton("Hủy", null)
                     .show();
         });
 
         btnOpenAllDay.setOnClickListener(v -> {
-            doctorDao.setDayAvailability(currentDoctor.getId(), selectedDate, true);
-            auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_DOCTOR,
-                    "MỞ LẠI CA KHÁM NGÀY", "Bác sĩ mở lại ca khám ngày " + selectedDate);
-            Toast.makeText(this, "Đã mở lại toàn bộ ca khám ngày " + selectedDate, Toast.LENGTH_SHORT).show();
-            loadSlots();
+            if (currentDoctor == null) return;
+            setDaySlotsOnServer(true);
         });
 
         btnAddCustomSlot.setOnClickListener(v -> {
+            if (currentDoctor == null) return;
             Calendar mcurrentTime = Calendar.getInstance();
             int hour = mcurrentTime.get(Calendar.HOUR_OF_DAY);
             int minute = mcurrentTime.get(Calendar.MINUTE);
@@ -168,12 +174,57 @@ public class DoctorSlotToggleActivity extends AppCompatActivity {
                 int endHour = selectedHour + ((selectedMinute + 30) / 60);
                 String endTime = String.format(Locale.getDefault(), "%02d:%02d", endHour, endMinute);
                 String customSlotTime = startTime + " - " + endTime;
-                doctorDao.addCustomSlot(currentDoctor.getId(), selectedDate, customSlotTime);
-                Toast.makeText(this, "Đã thêm giờ khám lẻ: " + customSlotTime, Toast.LENGTH_SHORT).show();
-                loadSlots();
+
+                JSONObject req = new JSONObject();
+                try {
+                    req.put("doctorId", currentDoctor.getId());
+                    req.put("date", selectedDate);
+                    req.put("slotTime", customSlotTime);
+                } catch (Exception ignored) {}
+
+                TcpClient.sendRequest("ADD_CUSTOM_SLOT", req, new TcpClient.ResponseCallback() {
+                    @Override
+                    public void onSuccess(JSONObject response) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(DoctorSlotToggleActivity.this, "✅ [TCP] Đã thêm giờ khám lẻ: " + customSlotTime, Toast.LENGTH_SHORT).show();
+                        loadSlots();
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(DoctorSlotToggleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                });
             }, hour, minute, true);
             timePicker.setTitle("Chọn giờ bắt đầu khám lẻ");
             timePicker.show();
+        });
+    }
+
+    private void setDaySlotsOnServer(boolean isAvailable) {
+        JSONObject req = new JSONObject();
+        try {
+            req.put("doctorId", currentDoctor.getId());
+            req.put("date", selectedDate);
+            req.put("isAvailable", isAvailable);
+        } catch (Exception ignored) {}
+
+        TcpClient.sendRequest("SET_DAY_SLOTS", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorSlotToggleActivity.this,
+                        isAvailable ? "✅ [TCP] Đã mở lại ca khám ngày " + selectedDate : "✅ [TCP] Đã đóng ca khám ngày " + selectedDate,
+                        Toast.LENGTH_SHORT).show();
+                loadSlots();
+            }
+
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DoctorSlotToggleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
         });
     }
 
@@ -204,14 +255,33 @@ public class DoctorSlotToggleActivity extends AppCompatActivity {
 
             holder.switchSlotAvailability.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 slot.setAvailable(isChecked);
-                doctorDao.toggleSlotAvailability(currentDoctor.getId(), selectedDate, slot.getSlotTime(), isChecked);
-                if (isChecked) {
-                    holder.tvSlotStatusText.setText("Đang mở nhận bệnh (Đã đặt: " + slot.getBookedPatients() + "/3)");
-                    holder.tvSlotStatusText.setTextColor(getResources().getColor(android.R.color.holo_green_dark));
-                } else {
-                    holder.tvSlotStatusText.setText("Đã tạm đóng (Không nhận đặt lịch)");
-                    holder.tvSlotStatusText.setTextColor(getResources().getColor(android.R.color.holo_red_dark));
-                }
+                JSONObject req = new JSONObject();
+                try {
+                    req.put("doctorId", currentDoctor.getId());
+                    req.put("date", selectedDate);
+                    req.put("slotTime", slot.getSlotTime());
+                    req.put("isAvailable", isChecked);
+                } catch (Exception ignored) {}
+
+                TcpClient.sendRequest("TOGGLE_SLOT", req, new TcpClient.ResponseCallback() {
+                    @Override
+                    public void onSuccess(JSONObject response) {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (isChecked) {
+                            holder.tvSlotStatusText.setText("Đang mở nhận bệnh (Đã đặt: " + slot.getBookedPatients() + "/3)");
+                            holder.tvSlotStatusText.setTextColor(getResources().getColor(android.R.color.holo_green_dark));
+                        } else {
+                            holder.tvSlotStatusText.setText("Đã tạm đóng (Không nhận đặt lịch)");
+                            holder.tvSlotStatusText.setTextColor(getResources().getColor(android.R.color.holo_red_dark));
+                        }
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(DoctorSlotToggleActivity.this, errorMessage, Toast.LENGTH_SHORT).show();
+                    }
+                });
             });
         }
 

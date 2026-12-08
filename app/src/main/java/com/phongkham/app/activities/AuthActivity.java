@@ -32,7 +32,7 @@ public class AuthActivity extends AppCompatActivity {
     private AuditLogDao auditLogDao;
     private SessionManager sessionManager;
 
-    private TextView tvAuthTitle, tvAuthSubtitle, tvForgotPassword, tvSwitchAuthMode;
+    private TextView tvAuthTitle, tvAuthSubtitle, tvTcpServerConfig, tvForgotPassword, tvSwitchAuthMode;
     private LinearLayout layoutFullName;
     private EditText etFullName, etAccount, etPassword;
     private EditText etRegisterPhone, etAddress, etEmergencyContact;
@@ -44,6 +44,7 @@ public class AuthActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_auth);
 
+        TcpClient.init(this);
         userDao = new UserDao(this);
         auditLogDao = new AuditLogDao(this);
         sessionManager = new SessionManager(this);
@@ -55,6 +56,7 @@ public class AuthActivity extends AppCompatActivity {
     private void initViews() {
         tvAuthTitle = findViewById(R.id.tvAuthTitle);
         tvAuthSubtitle = findViewById(R.id.tvAuthSubtitle);
+        tvTcpServerConfig = findViewById(R.id.tvTcpServerConfig);
         tvForgotPassword = findViewById(R.id.tvForgotPassword);
         tvSwitchAuthMode = findViewById(R.id.tvSwitchAuthMode);
         layoutFullName = findViewById(R.id.layoutFullName);
@@ -72,9 +74,20 @@ public class AuthActivity extends AppCompatActivity {
         btnQuickNurse = findViewById(R.id.btnQuickNurse);
         btnQuickAdmin = findViewById(R.id.btnQuickAdmin);
         btnQuickOwner = findViewById(R.id.btnQuickOwner);
+
+        updateTcpServerLabel();
+    }
+
+    private void updateTcpServerLabel() {
+        if (tvTcpServerConfig != null) {
+            tvTcpServerConfig.setText("🌐 Server TCP: " + TcpClient.getServerDisplay() + "  (Cấu hình IP)");
+        }
     }
 
     private void setupListeners() {
+        if (tvTcpServerConfig != null) {
+            tvTcpServerConfig.setOnClickListener(v -> showTcpConfigDialog());
+        }
         btnQuickPatient.setOnClickListener(v -> fillDemoAccount("benhnhan@gmail.com", "123456"));
         btnQuickDoctor.setOnClickListener(v -> fillDemoAccount("bacsi@gmail.com", "123456"));
         btnQuickStaff.setOnClickListener(v -> fillDemoAccount("letan@gmail.com", "123456"));
@@ -89,6 +102,75 @@ public class AuthActivity extends AppCompatActivity {
         tvSwitchAuthMode.setOnClickListener(v -> toggleAuthMode());
         btnSubmitAuth.setOnClickListener(v -> handleAuthSubmit());
         tvForgotPassword.setOnClickListener(v -> showForgotPasswordDialog());
+    }
+
+    private void showTcpConfigDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad / 2, pad, 0);
+
+        TextView tvHint = new TextView(this);
+        tvHint.setText("• Máy ảo Android Emulator: nhập 10.0.2.2\n• Điện thoại thật cùng Wi-Fi: nhập IP LAN trên cửa sổ Server (vd: 192.168.1.x)");
+        tvHint.setTextSize(12f);
+        container.addView(tvHint);
+
+        EditText etIp = new EditText(this);
+        etIp.setHint("Địa chỉ IP Server (vd: 10.0.2.2)");
+        etIp.setText(TcpClient.SERVER_IP);
+        container.addView(etIp);
+
+        EditText etPort = new EditText(this);
+        etPort.setHint("Port Socket (mặc định: 8888)");
+        etPort.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        etPort.setText(String.valueOf(TcpClient.SERVER_PORT));
+        container.addView(etPort);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Cấu hình địa chỉ Server TCP/IP")
+                .setView(container)
+                .setPositiveButton("Lưu cấu hình", (d, w) -> {
+                    String ip = etIp.getText().toString().trim();
+                    int port = 8888;
+                    try { port = Integer.parseInt(etPort.getText().toString().trim()); } catch (Exception ignored) {}
+                    TcpClient.setServerConfig(this, ip, port);
+                    updateTcpServerLabel();
+                    Toast.makeText(this, "Đã lưu Server TCP: " + TcpClient.getServerDisplay(), Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Kiểm tra kết nối (PING)", null)
+                .setNegativeButton("Đóng", null)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            Button btnPing = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            btnPing.setOnClickListener(v -> {
+                String ip = etIp.getText().toString().trim();
+                int port = 8888;
+                try { port = Integer.parseInt(etPort.getText().toString().trim()); } catch (Exception ignored) {}
+                TcpClient.setServerConfig(this, ip, port);
+                updateTcpServerLabel();
+                btnPing.setEnabled(false);
+                btnPing.setText("Đang PING...");
+                TcpClient.ping(new TcpClient.ResponseCallback() {
+                    @Override
+                    public void onSuccess(JSONObject response) {
+                        btnPing.setEnabled(true);
+                        btnPing.setText("Kiểm tra kết nối (PING)");
+                        Toast.makeText(AuthActivity.this,
+                                "✅ KẾT NỐI THÀNH CÔNG!\nIP Server LAN: " + response.optString("serverIp") + ":" + response.optInt("port"),
+                                Toast.LENGTH_LONG).show();
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        btnPing.setEnabled(true);
+                        btnPing.setText("Kiểm tra kết nối (PING)");
+                        Toast.makeText(AuthActivity.this, "❌ " + errorMessage, Toast.LENGTH_LONG).show();
+                    }
+                });
+            });
+        });
+        dialog.show();
     }
 
     private void fillDemoAccount(String account, String pass) {
@@ -126,6 +208,9 @@ public class AuthActivity extends AppCompatActivity {
         }
 
         if (isLoginMode) {
+            btnSubmitAuth.setEnabled(false);
+            btnSubmitAuth.setText("ĐANG KẾT NỐI TCP...");
+
             JSONObject loginData = new JSONObject();
             try {
                 loginData.put("account", account);
@@ -135,6 +220,9 @@ public class AuthActivity extends AppCompatActivity {
             TcpClient.sendRequest("LOGIN", loginData, new TcpClient.ResponseCallback() {
                 @Override
                 public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    btnSubmitAuth.setEnabled(true);
+                    btnSubmitAuth.setText("ĐĂNG NHẬP");
                     JSONObject userObj = response.optJSONObject("user");
                     if (userObj != null) {
                         User user = new User();
@@ -143,19 +231,24 @@ public class AuthActivity extends AppCompatActivity {
                         user.setEmail(userObj.optString("email"));
                         user.setPhone(userObj.optString("phone"));
                         user.setRole(userObj.optString("role"));
+                        user.setAddress(userObj.optString("address"));
+                        user.setEmergencyContactPhone(userObj.optString("emergencyContactPhone"));
                         user.setLocked(userObj.optBoolean("isLocked", false));
 
                         sessionManager.createLoginSession(user);
-                        Toast.makeText(AuthActivity.this, "Đăng nhập thành công! Xin chào " + user.getFullName(), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(AuthActivity.this, "✅ [TCP] Xin chào " + user.getFullName(), Toast.LENGTH_SHORT).show();
                         navigateToRoleHome(user.getRole());
-                        return;
+                    } else {
+                        Toast.makeText(AuthActivity.this, "Phản hồi dữ liệu người dùng không hợp lệ!", Toast.LENGTH_SHORT).show();
                     }
-                    fallbackLocalLogin(account, password);
                 }
 
                 @Override
                 public void onError(String errorMessage) {
-                    fallbackLocalLogin(account, password);
+                    if (isFinishing() || isDestroyed()) return;
+                    btnSubmitAuth.setEnabled(true);
+                    btnSubmitAuth.setText("ĐĂNG NHẬP");
+                    showTcpErrorDialog(errorMessage);
                 }
             });
         } else {
@@ -189,7 +282,63 @@ public class AuthActivity extends AppCompatActivity {
                 return;
             }
 
-            fallbackLocalRegister(fullName, phone, address, emergencyContact, account, password);
+            btnSubmitAuth.setEnabled(false);
+            btnSubmitAuth.setText("ĐANG GỬI TCP...");
+
+            JSONObject regData = new JSONObject();
+            try {
+                regData.put("fullName", fullName);
+                regData.put("phone", phone);
+                regData.put("email", account.contains("@") ? account : (phone + "@gmail.com"));
+                regData.put("address", address);
+                regData.put("emergencyContactPhone", emergencyContact);
+                regData.put("password", password);
+            } catch (Exception ignored) {}
+
+            TcpClient.sendRequest("REGISTER", regData, new TcpClient.ResponseCallback() {
+                @Override
+                public void onSuccess(JSONObject response) {
+                    if (isFinishing() || isDestroyed()) return;
+                    btnSubmitAuth.setEnabled(true);
+                    btnSubmitAuth.setText("ĐĂNG KÝ");
+                    JSONObject userObj = response.optJSONObject("user");
+                    if (userObj != null) {
+                        User newUser = new User();
+                        newUser.setId(userObj.optInt("id"));
+                        newUser.setFullName(userObj.optString("fullName"));
+                        newUser.setEmail(userObj.optString("email"));
+                        newUser.setPhone(userObj.optString("phone"));
+                        newUser.setRole(userObj.optString("role", User.ROLE_PATIENT));
+                        newUser.setAddress(userObj.optString("address"));
+                        newUser.setEmergencyContactPhone(userObj.optString("emergencyContactPhone"));
+
+                        sessionManager.createLoginSession(newUser);
+                        Toast.makeText(AuthActivity.this, "✅ [TCP] Đăng ký thành công! Chào mừng " + newUser.getFullName(), Toast.LENGTH_SHORT).show();
+                        navigateToRoleHome(User.ROLE_PATIENT);
+                    }
+                }
+
+                @Override
+                public void onError(String errorMessage) {
+                    if (isFinishing() || isDestroyed()) return;
+                    btnSubmitAuth.setEnabled(true);
+                    btnSubmitAuth.setText("ĐĂNG KÝ");
+                    showTcpErrorDialog(errorMessage);
+                }
+            });
+        }
+    }
+
+    private void showTcpErrorDialog(String errorMessage) {
+        if (errorMessage != null && errorMessage.contains("Không thể kết nối Server TCP")) {
+            new AlertDialog.Builder(this)
+                    .setTitle("⚠️ Mất kết nối Server TCP")
+                    .setMessage(errorMessage + "\n\nHướng dẫn:\n1. Chạy file server\\RunServer.bat trên máy tính.\n2. Nhấn 'Cấu hình IP' nếu bạn đang chạy trên điện thoại thật.")
+                    .setPositiveButton("Cấu hình IP", (d, w) -> showTcpConfigDialog())
+                    .setNegativeButton("Đóng", null)
+                    .show();
+        } else {
+            Toast.makeText(this, errorMessage != null ? errorMessage : "Lỗi xác thực!", Toast.LENGTH_LONG).show();
         }
     }
 

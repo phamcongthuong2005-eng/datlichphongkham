@@ -12,45 +12,33 @@ public class JSONArray {
     }
 
     public JSONArray(String jsonStr) {
-        if (jsonStr == null || jsonStr.trim().isEmpty()) return;
-        jsonStr = jsonStr.trim();
-        if (jsonStr.startsWith("[") && jsonStr.endsWith("]")) {
-            jsonStr = jsonStr.substring(1, jsonStr.length() - 1).trim();
-            if (jsonStr.isEmpty()) return;
-            // Parse elements
-            int len = jsonStr.length();
-            int i = 0;
-            while (i < len) {
-                while (i < len && (jsonStr.charAt(i) == ' ' || jsonStr.charAt(i) == ',')) i++;
-                if (i >= len) break;
-                char c = jsonStr.charAt(i);
-                if (c == '{') {
-                    int depth = 1;
-                    int valStart = i;
-                    i++;
-                    while (i < len && depth > 0) {
-                        if (jsonStr.charAt(i) == '{') depth++;
-                        else if (jsonStr.charAt(i) == '}') depth--;
-                        i++;
-                    }
-                    list.add(new JSONObject(jsonStr.substring(valStart, i)));
-                } else if (c == '"') {
-                    int valStart = i + 1;
-                    int valEnd = valStart;
-                    while (valEnd < len) {
-                        if (jsonStr.charAt(valEnd) == '"' && jsonStr.charAt(valEnd - 1) != '\\') break;
-                        valEnd++;
-                    }
-                    list.add(jsonStr.substring(valStart, valEnd));
-                    i = valEnd + 1;
-                } else {
-                    int valStart = i;
-                    while (i < len && jsonStr.charAt(i) != ',' && jsonStr.charAt(i) != ']') i++;
-                    String raw = jsonStr.substring(valStart, i).trim();
-                    list.add(raw);
-                }
+        if (jsonStr == null) return;
+        String s = jsonStr.trim();
+        if (s.isEmpty() || s.charAt(0) != '[') return;
+        int[] idx = new int[]{0};
+        parseArray(s, idx, this);
+    }
+
+    static JSONArray parseArray(String s, int[] idx, JSONArray target) {
+        JSONArray arr = target != null ? target : new JSONArray();
+        int len = s.length();
+        idx[0]++; // skip '['
+        while (idx[0] < len) {
+            JSONObject.skipWhitespace(s, idx);
+            if (idx[0] >= len) break;
+            char c = s.charAt(idx[0]);
+            if (c == ']') {
+                idx[0]++;
+                return arr;
             }
+            if (c == ',') {
+                idx[0]++;
+                continue;
+            }
+            Object val = JSONObject.parseValue(s, idx);
+            arr.list.add(val);
         }
+        return arr;
     }
 
     public JSONArray put(Object value) {
@@ -68,6 +56,14 @@ public class JSONArray {
         return null;
     }
 
+    public String optString(int index) {
+        if (index >= 0 && index < list.size()) {
+            Object val = list.get(index);
+            return val != null ? val.toString() : "";
+        }
+        return "";
+    }
+
     public Object get(int index) {
         return list.get(index);
     }
@@ -79,9 +75,7 @@ public class JSONArray {
         for (Object item : list) {
             if (!first) sb.append(",");
             first = false;
-            if (item == null) sb.append("null");
-            else if (item instanceof String) sb.append("\"").append(item.toString().replace("\"", "\\\"")).append("\"");
-            else sb.append(item);
+            JSONObject.appendJsonValue(sb, item);
         }
         sb.append("]");
         return sb.toString();

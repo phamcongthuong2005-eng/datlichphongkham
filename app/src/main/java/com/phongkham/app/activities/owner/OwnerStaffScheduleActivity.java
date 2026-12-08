@@ -9,6 +9,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -16,13 +17,11 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.DoctorDao;
-import com.phongkham.app.database.ShiftDao;
-import com.phongkham.app.database.UserDao;
-import com.phongkham.app.models.Doctor;
-import com.phongkham.app.models.ShiftAssignment;
-import com.phongkham.app.models.User;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -37,12 +36,8 @@ public class OwnerStaffScheduleActivity extends AppCompatActivity {
     private TextView tvCountDoctorOnDuty, tvCountStaffOnDuty, tvCountStaffOnLeave;
     private RecyclerView rvStaffSchedule;
 
-    private DoctorDao doctorDao;
-    private UserDao userDao;
-    private ShiftDao shiftDao;
-
     private String selectedDate = "";
-    private int currentFilter = 0; // 0: All, 1: Doctors, 2: Staff/Nurse, 3: Leave
+    private int currentFilter = 0;
 
     private static class ScheduleItem {
         String role;
@@ -63,10 +58,7 @@ public class OwnerStaffScheduleActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_owner_staff_schedule);
 
-        doctorDao = new DoctorDao(this);
-        userDao = new UserDao(this);
-        shiftDao = new ShiftDao(this);
-
+        TcpClient.init(this);
         selectedDate = DateTimeUtils.getToday();
 
         initViews();
@@ -149,102 +141,62 @@ public class OwnerStaffScheduleActivity extends AppCompatActivity {
     }
 
     private void loadScheduleData() {
-        allItems.clear();
+        JSONObject req = new JSONObject();
+        try { req.put("date", selectedDate); } catch (Exception ignored) {}
 
-        List<Doctor> doctors = doctorDao.getAllDoctors();
-        List<ShiftAssignment> shifts = shiftDao.getShiftsByDate(selectedDate);
-        List<User> users = userDao.getAllUsers();
+        TcpClient.sendRequest("GET_STAFF_SCHEDULES", req, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                allItems.clear();
+                int docOnDuty = 0;
+                int staffOnDuty = 0;
+                int onLeaveCount = 0;
 
-        int docOnDuty = 0;
-        int staffOnDuty = 0;
-        int onLeaveCount = 0;
+                JSONArray arr = response.optJSONArray("data");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        ScheduleItem item = new ScheduleItem();
+                        item.role = o.optString("role");
+                        item.name = o.optString("name");
+                        item.phone = o.optString("phone");
+                        item.room = o.optString("room");
+                        item.shiftTime = o.optString("shiftTime");
+                        item.note = o.optString("note");
+                        item.isOnLeave = o.optBoolean("isOnLeave", false);
+                        allItems.add(item);
 
-        // 1. Nạp lịch trình Bác sĩ
-        int roomIdx = 101;
-        for (Doctor doc : doctors) {
-            ScheduleItem item = new ScheduleItem();
-            item.role = "BÁC SĨ";
-            item.name = (doc.getDegree() != null ? doc.getDegree() + " " : "") + doc.getFullName();
-            item.phone = "090000000" + doc.getId();
-            item.room = "Phòng " + (roomIdx++) + " - " + doc.getSpecialtyName();
-            item.shiftTime = "Ca Trực: 08:00 - 12:00 & 15:00 - 20:00";
+                        if (item.isOnLeave) {
+                            onLeaveCount++;
+                        } else if ("BÁC SĨ".equals(item.role)) {
+                            docOnDuty++;
+                        } else {
+                            staffOnDuty++;
+                        }
+                    }
+                }
 
-            boolean onLeave = doctorDao.isDoctorOnLeave(doc.getId(), selectedDate);
-            item.isOnLeave = onLeave;
-            if (onLeave) {
-                item.note = "⛔ Đã đăng ký nghỉ phép ngày này";
-                onLeaveCount++;
-            } else {
-                item.note = "Khám chữa bệnh chuyên khoa Cơ Xương Khớp theo lịch trực";
-                docOnDuty++;
+                tvCountDoctorOnDuty.setText(docOnDuty + " bác sĩ");
+                tvCountStaffOnDuty.setText(staffOnDuty + " nhân sự");
+                tvCountStaffOnLeave.setText(onLeaveCount + " người");
+                applyFilter();
             }
-            allItems.add(item);
-        }
 
-        // 2. Nạp lịch trình Lễ tân & Y tá
-        for (User u : users) {
-            if (User.ROLE_STAFF.equals(u.getRole())) {
-                ScheduleItem item = new ScheduleItem();
-                item.role = "LỄ TÂN";
-                item.name = u.getFullName();
-                item.phone = u.getPhone() != null ? u.getPhone() : "0900000005";
-                item.shiftTime = "Ca Hành Chính (07:30 - 17:30)";
-                item.room = "Quầy Tiếp Nhận & Điều Phối Bệnh Nhân";
-                item.note = "Tiếp đón, điểm danh và điều phối hàng chờ khám";
-                item.isOnLeave = false;
-                staffOnDuty++;
-                allItems.add(item);
-            } else if (User.ROLE_NURSE.equals(u.getRole())) {
-                ScheduleItem item = new ScheduleItem();
-                item.role = "ĐIỀU DƯỠNG";
-                item.name = u.getFullName();
-                item.phone = u.getPhone() != null ? u.getPhone() : "0900000006";
-                item.shiftTime = "Ca Toàn Ngày (08:00 - 17:30)";
-                item.room = "Phòng Đo Sinh Hiệu & Hỗ Trợ Bác Sĩ";
-                item.note = "Đo huyết áp, nhiệt độ, chiều cao, cân nặng bệnh nhân";
-                item.isOnLeave = false;
-                staffOnDuty++;
-                allItems.add(item);
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(OwnerStaffScheduleActivity.this, errorMessage, Toast.LENGTH_LONG).show();
             }
-        }
-
-        // Bổ sung nhân sự lễ tân mặc định nếu danh sách user ít
-        if (staffOnDuty < 2) {
-            ScheduleItem s1 = new ScheduleItem();
-            s1.role = "LỄ TÂN";
-            s1.name = "Lê Thị Hương";
-            s1.phone = "0900000005";
-            s1.shiftTime = "Ca Sáng (07:30 - 12:00)";
-            s1.room = "Bàn Tiếp Đón 01 (Cửa chính)";
-            s1.note = "Tiếp đón và hướng dẫn bệnh nhân vãng lai";
-            s1.isOnLeave = false;
-            allItems.add(s1);
-            staffOnDuty++;
-
-            ScheduleItem s2 = new ScheduleItem();
-            s2.role = "ĐIỀU DƯỠNG";
-            s2.name = "Y Tá Hoàng Kim Ngân";
-            s2.phone = "0900000006";
-            s2.shiftTime = "Ca Sáng - Chiều (08:00 - 16:30)";
-            s2.room = "Phòng Đo Sinh Hiệu P100";
-            s2.note = "Kiểm tra dấu hiệu sinh tồn trước khi vào phòng khám";
-            s2.isOnLeave = false;
-            allItems.add(s2);
-            staffOnDuty++;
-        }
-
-        tvCountDoctorOnDuty.setText(docOnDuty + " bác sĩ");
-        tvCountStaffOnDuty.setText(staffOnDuty + " nhân sự");
-        tvCountStaffOnLeave.setText(onLeaveCount + " người");
-
-        applyFilter();
+        });
     }
 
     private void applyFilter() {
         displayItems.clear();
         for (ScheduleItem item : allItems) {
             if (currentFilter == 1 && !"BÁC SĨ".equals(item.role)) continue;
-            if (currentFilter == 2 && ("BÁC SĨ".equals(item.role))) continue;
+            if (currentFilter == 2 && "BÁC SĨ".equals(item.role)) continue;
             if (currentFilter == 3 && !item.isOnLeave) continue;
             displayItems.add(item);
         }

@@ -47,6 +47,21 @@
                 android:text="Chuyên Khoa Cơ Xương Khớp &amp; Cột Sống"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvTcpServerConfig"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_slot_available"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="🌐 Server TCP: 10.0.2.2:8888  (Cấu hình IP)"
+                android:textColor="@color/primary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Quick Demo Switcher Buttons (5 vai trò: Bệnh nhân, Bác sĩ, Lễ tân, Admin, Chủ PK) -->

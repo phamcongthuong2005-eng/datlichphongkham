@@ -15,13 +15,12 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.phongkham.app.R;
-import com.phongkham.app.database.AuditLogDao;
-import com.phongkham.app.database.InvoiceDao;
 import com.phongkham.app.models.Appointment;
 import com.phongkham.app.models.Invoice;
-import com.phongkham.app.models.User;
+import com.phongkham.app.network.TcpClient;
 import com.phongkham.app.utils.DateTimeUtils;
-import com.phongkham.app.utils.SessionManager;
+
+import org.json.JSONObject;
 
 public class StaffInvoiceActivity extends AppCompatActivity {
     private ImageView ivBack;
@@ -30,9 +29,6 @@ public class StaffInvoiceActivity extends AppCompatActivity {
     private Spinner spinnerPaymentMethod;
     private Button btnConfirmPayment;
 
-    private InvoiceDao invoiceDao;
-    private AuditLogDao auditLogDao;
-    private SessionManager sessionManager;
     private Appointment appointment;
 
     @Override
@@ -40,10 +36,7 @@ public class StaffInvoiceActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_staff_invoice);
 
-        invoiceDao = new InvoiceDao(this);
-        auditLogDao = new AuditLogDao(this);
-        sessionManager = new SessionManager(this);
-
+        TcpClient.init(this);
         appointment = (Appointment) getIntent().getSerializableExtra("appointment");
 
         initViews();
@@ -133,38 +126,44 @@ public class StaffInvoiceActivity extends AppCompatActivity {
         double total = consult + med + test;
         String method = spinnerPaymentMethod.getSelectedItem().toString();
 
-        Invoice invoice = new Invoice();
-        invoice.setAppointmentId(appointment.getId());
-        invoice.setAppointmentCode(appointment.getAppointmentCode());
-        invoice.setPatientId(appointment.getPatientId());
-        invoice.setPatientName(appointment.getPatientName());
-        invoice.setConsultationFee(consult);
-        invoice.setMedicineFee(med);
-        invoice.setTestFee(test);
-        invoice.setTotalAmount(total);
-        invoice.setStatus(Invoice.STATUS_PAID);
-        invoice.setPaymentMethod(method);
+        JSONObject invData = new JSONObject();
+        try {
+            invData.put("appointmentId", appointment.getId());
+            invData.put("appointmentCode", appointment.getAppointmentCode());
+            invData.put("patientId", appointment.getPatientId());
+            invData.put("patientName", appointment.getPatientName());
+            invData.put("consultationFee", consult);
+            invData.put("medicineFee", med);
+            invData.put("testFee", test);
+            invData.put("totalAmount", total);
+            invData.put("status", Invoice.STATUS_PAID);
+            invData.put("paymentMethod", method);
+        } catch (Exception ignored) {}
 
-        boolean ok = invoiceDao.createOrUpdateInvoice(invoice);
-        if (ok) {
-            auditLogDao.log(sessionManager.getUserId(), sessionManager.getFullName(), User.ROLE_STAFF,
-                    "THU PHÍ KHÁM", "Thu viện phí số tiền " + DateTimeUtils.formatCurrency(total) + " cho bệnh nhân " + appointment.getPatientName() + " (Mã " + appointment.getAppointmentCode() + ") qua " + method);
+        TcpClient.sendRequest("CREATE_INVOICE", invData, new TcpClient.ResponseCallback() {
+            @Override
+            public void onSuccess(JSONObject response) {
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(StaffInvoiceActivity.this)
+                        .setTitle("🧾 Đã lập hóa đơn qua TCP thành công!")
+                        .setMessage("• Mã khám: " + appointment.getAppointmentCode() + "\n" +
+                                "• Bệnh nhân: " + appointment.getPatientName() + "\n" +
+                                "• Tiền khám: " + DateTimeUtils.formatCurrency(consult) + "\n" +
+                                "• Tiền thuốc: " + DateTimeUtils.formatCurrency(med) + "\n" +
+                                "• Tiền xét nghiệm: " + DateTimeUtils.formatCurrency(test) + "\n" +
+                                "----------------------------------\n" +
+                                "• TỔNG CỘNG: " + DateTimeUtils.formatCurrency(total) + "\n" +
+                                "• Hình thức: " + method + "\n" +
+                                "• Trạng thái: ĐÃ THANH TOÁN")
+                        .setPositiveButton("In biên lai & Hoàn tất", (dialog, which) -> finish())
+                        .show();
+            }
 
-            new AlertDialog.Builder(this)
-                    .setTitle("🧾 Đã lập hóa đơn thu phí thành công!")
-                    .setMessage("• Mã khám: " + appointment.getAppointmentCode() + "\n" +
-                            "• Bệnh nhân: " + appointment.getPatientName() + "\n" +
-                            "• Tiền khám: " + DateTimeUtils.formatCurrency(consult) + "\n" +
-                            "• Tiền thuốc: " + DateTimeUtils.formatCurrency(med) + "\n" +
-                            "• Tiền xét nghiệm: " + DateTimeUtils.formatCurrency(test) + "\n" +
-                            "----------------------------------\n" +
-                            "• TỔNG CỘNG: " + DateTimeUtils.formatCurrency(total) + "\n" +
-                            "• Hình thức: " + method + "\n" +
-                            "• Trạng thái: ĐÃ THANH TOÁN")
-                    .setPositiveButton("In biên lai & Hoàn tất", (dialog, which) -> finish())
-                    .show();
-        } else {
-            Toast.makeText(this, "Có lỗi xảy ra khi lưu hóa đơn!", Toast.LENGTH_SHORT).show();
-        }
+            @Override
+            public void onError(String errorMessage) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(StaffInvoiceActivity.this, errorMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 }
