@@ -48,6 +48,14 @@ public class SessionManager {
         return pref.getString(KEY_ROLE, "");
     }
 
+    public String getPhone() {
+        return pref.getString(KEY_PHONE, "");
+    }
+
+    public String getEmail() {
+        return pref.getString(KEY_EMAIL, "");
+    }
+
     public void logout() {
         editor.clear();
         editor.apply();
