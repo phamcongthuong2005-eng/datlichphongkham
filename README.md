@@ -12,24 +12,30 @@ Tệp này chứa dữ liệu giả lập để xem trực tiếp, không cần 
 
 ## Chạy trên Windows và Android Studio
 
-1. Mở thư mục dự án bằng Android Studio và chọn máy ảo Android. Trên Windows, dùng đường dẫn không dấu, ví dụ `C:\Projects\datlichphongkham`, để Gradle tìm được các lớp kiểm thử máy chủ.
-2. Chạy máy chủ trong PowerShell tại thư mục gốc dự án.
+> **Quan trọng:** Phải khởi động máy chủ (`server\RunServer.bat` hoặc lệnh Gradle) và **giữ máy chủ luôn chạy trước**, sau đó mới bấm **Run** app trên Android Studio thì mới đăng nhập và dùng được các tài khoản mẫu.
 
-    ```powershell
-    $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
-    $env:CLINIC_DB = Join-Path $PWD 'server\clinic.db'
-    $env:CLINIC_TEST_OTP_DIR = Join-Path $PWD 'server\test-otp'
-    .\gradlew.bat :server:run
-    ```
+1. Mở thư mục dự án bằng Android Studio và chọn máy ảo Android. Trên Windows, dùng đường dẫn không dấu, ví dụ `C:\Projects\datlichphongkham` (hoặc `D:\laptrinhmang`), để Gradle tìm được các lớp kiểm thử máy chủ.
+2. Khởi động máy chủ TCP (chọn **1 trong 2 cách** tại thư mục gốc dự án):
 
-3. Đợi máy chủ lắng nghe tại `127.0.0.1:8888`. Trong Android Studio chọn cấu hình `app` và bấm **Run**. Ứng dụng trên máy ảo kết nối qua `10.0.2.2:8888`.
-4. Với đăng ký hoặc đặt lại mật khẩu, lấy mã sáu số trong tệp `server\test-otp\<mã-xác-minh>.txt` tương ứng với mã xác minh trên hộp thoại. Mã dùng một lần, có thời hạn năm phút và tối đa năm lần nhập. Thư mục này dành cho người chạy kiểm thử trên máy chủ.
+   - **Cách 1 (Khuyên dùng – nhanh nhất):** Chạy `server\RunServer.bat` (bấm đúp trực tiếp hoặc chạy `.\server\RunServer.bat` trong terminal). Script đã tự cấu hình sẵn `JAVA_HOME`, `CLINIC_DB` (`server\clinic.db`) và `CLINIC_TEST_OTP_DIR` (`server\test-otp`).
+   - **Cách 2 (PowerShell thủ công):**
 
-Có thể chạy `server\RunServer.bat` để mở máy chủ từ Gradle. Thư mục OTP cần được cấu hình nếu kiểm thử đăng ký hoặc đặt lại mật khẩu. Dữ liệu mẫu được khởi tạo ở lần chạy đầu tiên. Ca mẫu cho phép thử trong 15 ngày tính từ lần khởi tạo. Khi kiểm thử đặt lịch, chọn giờ tương lai và một bác sĩ có ca khám đã công bố.
+     ```powershell
+     $env:JAVA_HOME = "$env:ProgramFiles\Android\Android Studio\jbr"
+     $env:CLINIC_DB = Join-Path $PWD 'server\clinic.db'
+     $env:CLINIC_TEST_OTP_DIR = Join-Path $PWD 'server\test-otp'
+     .\gradlew.bat :server:run
+     ```
+
+3. Đợi terminal hiện `Máy chủ phòng khám đang lắng nghe tại 127.0.0.1:8888` và **giữ nguyên cửa sổ đó đang chạy** (không tắt).
+4. Trong Android Studio chọn cấu hình `app` và bấm **Run**. Ứng dụng trên máy ảo kết nối tới máy chủ qua `10.0.2.2:8888`. Khi vào màn hình đăng nhập, có thể bấm chọn nhanh hoặc nhập các tài khoản mẫu bên dưới.
+5. Với đăng ký hoặc đặt lại mật khẩu, lấy mã sáu số trong tệp `server\test-otp\<mã-xác-minh>.txt` tương ứng với mã xác minh trên hộp thoại. Mã dùng một lần, có thời hạn năm phút và tối đa năm lần nhập. Thư mục này dành cho người chạy kiểm thử trên máy chủ.
+
+Dữ liệu mẫu được khởi tạo tự động trong `server\clinic.db` ở lần chạy máy chủ đầu tiên. Ca mẫu cho phép thử trong 15 ngày tính từ lần khởi tạo. Khi kiểm thử đặt lịch, chọn giờ tương lai và một bác sĩ có ca khám đã công bố.
 
 ### Tài khoản mẫu
 
-Mật khẩu khởi tạo của các tài khoản mẫu là `123456`.
+> **Lưu ý:** Cần chạy máy chủ (`server\RunServer.bat`) trước thì mới đăng nhập được các tài khoản bên dưới trên Android Studio. Mật khẩu khởi tạo của tất cả tài khoản mẫu là `123456`.
 
 | Vai trò | Tài khoản |
 |---|---|
